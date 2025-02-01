@@ -43,5 +43,8 @@ RUN sed -i 's|http://[^ ]*|http://old-releases.ubuntu.com/ubuntu|g' /etc/apt/sou
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 
+# Ensure en_US.UTF-8 locales are available
+RUN apt-get update && apt-get install -y locales && locale-gen en_US.UTF-8
+
 # Run the setup script
 ENTRYPOINT ["/bin/bash", "/home/steam/run_server.sh"]
