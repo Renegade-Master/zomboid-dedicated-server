@@ -21,10 +21,14 @@ the [GitHub repository](https://github.com/Renegade-Master/zomboid-dedicated-ser
 Dedicated Server for Project Zomboid using Docker, and optionally Docker-Compose.
 Built almost from scratch to be the smallest Project Zomboid Dedicated Server around!
 
-**Note:** This Image is "rootless", and therefore should not be run as the `root` user.
-Attempting to do so will prevent the server from starting (
-see [#8](https://github.com/Renegade-Master/zomboid-dedicated-server/issues/8)
-, [#14](https://github.com/Renegade-Master/zomboid-dedicated-server/issues/14)).
+The container runs as the unprivileged `steam` user by default; it does not require
+root or other elevated permissions at runtime. The image build uses root only while
+installing system packages.
+
+SteamCMD requires network access to Steam during image construction and whenever the
+server is installed or updated at runtime. If the server cannot be installed, check
+the container logs for SteamCMD network or app-update errors; startup exits with
+an error instead of proceeding with a missing server installation.
 
 Bare-Minimum instructions to get a server running:
 
@@ -93,12 +97,30 @@ Two directories are required to be present on the host:
 
 These folders must be created in the directory that you intend to run the Docker image from. This could be a folder that
 you have created in some kind of "server directory", or it could be the root of this repository after you have cloned it
-down. **_If these folders are not present when the Docker image starts, you will get permissions errors_** (
+down. **_If these folders are not present when the Docker image starts, you may get permissions errors_** (
 see [#8](https://github.com/Renegade-Master/zomboid-dedicated-server/issues/8)
 , [#14](https://github.com/Renegade-Master/zomboid-dedicated-server/issues/14)
 , [#17](https://github.com/Renegade-Master/zomboid-dedicated-server/issues/17)) because the Docker engine will create
-the folders at Container runtime. This creates them under the `root` user on the host which causes permissions
-conflicts.
+the folders at Container runtime. This can create them under the `root` user on the host, preventing the container's
+unprivileged `steam` user from writing to them.
+
+The container's `steam` user has UID/GID `1000:1000`. Bind-mounted directories must be writable by that user. With Docker
+or Docker Compose, prepare newly created directories by changing their ownership to match the container user:
+
+```shell
+sudo chown -R 1000:1000 ZomboidConfig ZomboidDedicatedServer
+```
+
+For rootless Podman, container IDs are mapped through Podman's user namespace. Set ownership from inside that namespace
+instead:
+
+```shell
+podman unshare chown -R 1000:1000 ZomboidConfig ZomboidDedicatedServer
+```
+
+If these directories already contain data (including files owned by `root` from an earlier container run), adjust their
+ownership before starting the updated image. Ownership is not changed automatically, so review existing data before
+using `chown`.
 
 The 'Configuration Data' folder is where the server configuration and save files are stored. This folder can be opened
 and edited just like if you were running the server without Docker. You can backup your save files, or edit the server

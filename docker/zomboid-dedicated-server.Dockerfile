@@ -22,9 +22,15 @@
 #######################################################################
 
 # Base Image
-ARG BASE_IMAGE="docker.io/renegademaster/steamcmd-minimal:2.0.0-root"
+ARG BASE_IMAGE="docker.io/cm2network/steamcmd:latest"
 
 FROM ${BASE_IMAGE}
+
+ARG RCON_CLI_VERSION="0.10.3"
+ARG RCON_CLI_SHA256="6962a641ebf9a5957bd0cda1b8acf3e34a23686ae709f6c6a14ac3898521a5cc"
+
+ENV HOME="/home/steam"
+ENV PATH="${STEAMCMDDIR}:/home/steam:$PATH"
 
 # Add metadata labels
 LABEL com.renegademaster.zomboid-dedicated-server.authors="Renegade-Master" \
@@ -33,15 +39,26 @@ LABEL com.renegademaster.zomboid-dedicated-server.authors="Renegade-Master" \
     com.renegademaster.zomboid-dedicated-server.image-repository="https://hub.docker.com/renegademaster/zomboid-dedicated-server"
 
 # Copy the source files
-COPY src /home/steam/
+COPY --chown=steam:steam src /home/steam/
 
-# Install Python, and take ownership of rcon binary
-RUN sed -i 's|http://[^ ]*|http://old-releases.ubuntu.com/ubuntu|g' /etc/apt/sources.list \
-    && apt-get update && apt-get upgrade -y \
+# Install Python and prepare Steam's writable runtime directories
+USER root
+RUN apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
-        python3-minimal iputils-ping tzdata \
-    && apt-get autoremove -y \
-    && rm -rf /var/lib/apt/lists/*
+        curl python3-minimal iputils-ping procps tzdata \
+    && curl --fail --location --silent --show-error \
+        "https://github.com/gorcon/rcon-cli/releases/download/v${RCON_CLI_VERSION}/rcon-${RCON_CLI_VERSION}-amd64_linux.tar.gz" \
+        --output /tmp/rcon-cli.tar.gz \
+    && echo "${RCON_CLI_SHA256}  /tmp/rcon-cli.tar.gz" | sha256sum --check \
+    && tar -xzf /tmp/rcon-cli.tar.gz -C /tmp \
+    && install -o root -g root -m 0755 \
+        "/tmp/rcon-${RCON_CLI_VERSION}-amd64_linux/rcon" /usr/local/bin/rcon \
+    && rm -rf /tmp/rcon-cli.tar.gz "/tmp/rcon-${RCON_CLI_VERSION}-amd64_linux" \
+    && mkdir -p /home/steam/Zomboid /home/steam/ZomboidDedicatedServer \
+    && chown -R steam:steam /home/steam
+
+USER steam
+RUN steamcmd.sh +quit || { status=$?; cat /home/steam/Steam/logs/* || true; exit "$status"; }
 
 # Run the setup script
 ENTRYPOINT ["/bin/bash", "/home/steam/run_server.sh"]

@@ -5,8 +5,8 @@
 // License: GNU General Public License v3.0 (see LICENSE)
 ///////////////////////////////////////////////////////////////////////
 
-// Do not shutdown on a failed command
-@ShutdownOnFailedCommand 0
+// Stop on a failed command
+@ShutdownOnFailedCommand 1
 
 //No password as this is unattended
 @NoPromptForPassword 1

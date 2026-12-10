@@ -52,14 +52,30 @@ function start_server() {
 
     server_pid=$!
     wait $server_pid
+    server_status=$?
 
     # NOTE(ramielrowe): Apparently the first wait will return immediately after
     #   the trap handler returns. The server can take a couple seconds to fully
     #   shutdown after the `quit` command. So, call wait once more to ensure
     #   the server is fully stopped.
     wait $server_pid
+    wait_status=$?
+    if [[ "$wait_status" -ne 127 ]]; then
+        server_status=$wait_status
+    fi
+
+    if [[ "$server_status" -eq 124 && "$TIMEOUT" != "0" ]]; then
+        printf "\n### First-run server timeout reached as expected.\n"
+        return 0
+    fi
+
+    if [[ "$server_status" -ne 0 ]]; then
+        printf "\n### Project Zomboid Server failed to start (exit code %s).\n" "$server_status" >&2
+        return "$server_status"
+    fi
 
     printf "\n### Project Zomboid Server stopped.\n"
+    return 0
 }
 
 function apply_postinstall_config() {
@@ -120,6 +136,10 @@ function test_first_run() {
     if [[ ! -f "$SERVER_CONFIG" ]] || [[ ! -f "$SERVER_RULES_CONFIG" ]]; then
         printf "\n### This is the first run.\nStarting server for %s seconds\n" "$TIMEOUT"
         start_server
+        server_status=$?
+        if [[ "$server_status" -ne 0 ]]; then
+            return "$server_status"
+        fi
         TIMEOUT=0
     else
         printf "\n### This is not the first run.\n"
@@ -134,8 +154,19 @@ function update_server() {
     printf "\n### Updating Project Zomboid Server...\n"
 
     steamcmd.sh +runscript "$STEAM_INSTALL_FILE"
+    steamcmd_status=$?
+    if [[ "$steamcmd_status" -ne 0 ]]; then
+        printf "\n### SteamCMD failed to update the Project Zomboid Server (exit code %s).\n" "$steamcmd_status" >&2
+        return "$steamcmd_status"
+    fi
+
+    if [[ ! -x "$BASE_GAME_DIR/start-server.sh" ]]; then
+        printf "\n### SteamCMD completed but the server executable is missing: %s/start-server.sh\n" "$BASE_GAME_DIR" >&2
+        return 1
+    fi
 
     printf "\n### Project Zomboid Server updated.\n"
+    return 0
 }
 
 # Apply user configuration to the server
@@ -245,7 +276,17 @@ function set_variables() {
 set_variables
 apply_preinstall_config
 update_server
+status=$?
+if [[ "$status" -ne 0 ]]; then
+    exit "$status"
+fi
+
 test_first_run
+status=$?
+if [[ "$status" -ne 0 ]]; then
+    exit "$status"
+fi
+
 apply_postinstall_config
 
 # Intercept termination signals to stop the server gracefully
