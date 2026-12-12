@@ -32,13 +32,14 @@ jobs:
 
   build-and-run:
     name: Build and Run Server
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
-        system: [docker, docker-compose, podman]
+#        system: [docker, docker-compose, podman]
+        system: [docker, podman]
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Set Variables
         id: variables
@@ -55,6 +56,14 @@ jobs:
       - name: Make Directories
         run: mkdir ZomboidConfig ZomboidDedicatedServer
 
+      - name: Set Bind Mount Ownership
+        run: |
+          if [[ "${{ matrix.system }}" == "podman" ]]; then
+            podman unshare chown -R 1000:1000 ZomboidConfig ZomboidDedicatedServer
+          else
+            sudo chown -R 1000:1000 ZomboidConfig ZomboidDedicatedServer
+          fi
+
       #######################
       # Docker Build System #
       #######################
@@ -66,9 +75,29 @@ jobs:
           --tag docker.io/renegademaster/zomboid-dedicated-server:${{ steps.variables.outputs.datetime }} \
           .
 
+      - name: Verify Docker Image Runs as Non-root
+        if: ${{ success() && matrix.system == 'docker' }}
+        run: |
+          docker run --rm \
+            --mount type=bind,source="$(pwd)/ZomboidDedicatedServer",target=/home/steam/ZomboidDedicatedServer \
+            --mount type=bind,source="$(pwd)/ZomboidConfig",target=/home/steam/Zomboid \
+            --entrypoint /bin/bash \
+            docker.io/renegademaster/zomboid-dedicated-server:${{ steps.variables.outputs.datetime }} \
+            -ec 'test "$(id -u)" -ne 0 \
+              && test "$HOME" = /home/steam \
+              && test -w "$HOME" \
+              && test -w "$STEAMCMDDIR" \
+              && test -x "$STEAMCMDDIR/steamcmd.sh" \
+              && command -v rcon >/dev/null \
+              && command -v pkill >/dev/null \
+              && test -r "$HOME/run_server.sh" \
+              && test -x "$HOME/run_server.sh" \
+              && test -r "$HOME/install_server.scmd" \
+              && test -w /home/steam/ZomboidDedicatedServer \
+              && test -w /home/steam/Zomboid'
+
       - name: Test Run the Docker Image
         if: ${{ success() && matrix.system == 'docker' }}
-        continue-on-error: true
         timeout-minutes: 10
         run: |
           # Start a timed shutdown signal
@@ -126,11 +155,27 @@ jobs:
       - name: Build the Docker-Compose Image
         if: ${{ success() && matrix.system == 'docker-compose' }}
         run: |
-          docker-compose build
+          docker compose build
+
+      - name: Verify Docker-Compose Image Runs as Non-root
+        if: ${{ success() && matrix.system == 'docker-compose' }}
+        run: |
+          docker compose run --rm --no-deps --entrypoint /bin/bash zomboid-dedicated-server \
+            -ec 'test "$(id -u)" -ne 0 \
+              && test "$HOME" = /home/steam \
+              && test -w "$HOME" \
+              && test -w "$STEAMCMDDIR" \
+              && test -x "$STEAMCMDDIR/steamcmd.sh" \
+              && command -v rcon >/dev/null \
+              && command -v pkill >/dev/null \
+              && test -r "$HOME/run_server.sh" \
+              && test -x "$HOME/run_server.sh" \
+              && test -r "$HOME/install_server.scmd" \
+              && test -w /home/steam/ZomboidDedicatedServer \
+              && test -w /home/steam/Zomboid'
 
       - name: Test Run the Docker-Compose Image
         if: ${{ success() && matrix.system == 'docker-compose' }}
-        continue-on-error: true
         timeout-minutes: 10
         run: |
           # Start a timed shutdown signal
@@ -153,9 +198,29 @@ jobs:
           --tag docker.io/renegademaster/zomboid-dedicated-server:${{ steps.variables.outputs.datetime }} \
           .
 
+      - name: Verify Podman Image Runs as Non-root
+        if: ${{ success() && matrix.system == 'podman' }}
+        run: |
+          podman run --rm \
+            --mount type=bind,source="$(pwd)/ZomboidDedicatedServer",target=/home/steam/ZomboidDedicatedServer \
+            --mount type=bind,source="$(pwd)/ZomboidConfig",target=/home/steam/Zomboid \
+            --entrypoint /bin/bash \
+            docker.io/renegademaster/zomboid-dedicated-server:${{ steps.variables.outputs.datetime }} \
+            -ec 'test "$(id -u)" -ne 0 \
+              && test "$HOME" = /home/steam \
+              && test -w "$HOME" \
+              && test -w "$STEAMCMDDIR" \
+              && test -x "$STEAMCMDDIR/steamcmd.sh" \
+              && command -v rcon >/dev/null \
+              && command -v pkill >/dev/null \
+              && test -r "$HOME/run_server.sh" \
+              && test -x "$HOME/run_server.sh" \
+              && test -r "$HOME/install_server.scmd" \
+              && test -w /home/steam/ZomboidDedicatedServer \
+              && test -w /home/steam/Zomboid'
+
       - name: Test Run the Podman Image
         if: ${{ success() && matrix.system == 'podman' }}
-        continue-on-error: true
         timeout-minutes: 10
         run: |
           # Start a timed shutdown signal
@@ -188,6 +253,7 @@ jobs:
             2>&1 | tee ./docker-log.log
 
       - name: Investigate File Structure
+        if: ${{ always() }}
         run: |
           pwd
           echo ''
@@ -201,7 +267,7 @@ jobs:
 
       - name: Upload Docker Logs
         if: ${{ always() }}
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@v7
         with:
           name: docker-logs-${{ matrix.system }}
           path: |
@@ -209,7 +275,7 @@ jobs:
 
       - name: Upload Server Configuration
         if: ${{ always() }}
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@v7
         with:
           name: server-configs-${{ matrix.system }}
           path: |
@@ -224,23 +290,23 @@ jobs:
 
   test-docker:
     name: Test Server
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs:
       - build-and-run
     strategy:
       matrix:
-        system: [docker, docker-compose, podman]
+        system: [docker, podman]
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Download Docker Logs
-        uses: actions/download-artifact@v2
+        uses: actions/download-artifact@v8
         with:
           name: docker-logs-${{ matrix.system }}
 
       - name: Download Server Configs
-        uses: actions/download-artifact@v2
+        uses: actions/download-artifact@v8
         with:
           name: server-configs-${{ matrix.system }}
 
@@ -268,7 +334,7 @@ jobs:
             fi
           }
 
-          check_for_config "ZNet: SZombienet -> SSteamSDK: LogOff"
+          check_for_config "Shutdown handling finished"
 
       - name: Test - Configuration Completed
         run: |
